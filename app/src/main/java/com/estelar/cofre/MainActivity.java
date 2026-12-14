@@ -308,7 +308,15 @@ public class MainActivity extends Activity {
     private void pedirBiometria(String titulo, String subtitulo, Cipher cipher,
                                 String textoNegativo, AcaoBiometria acao) {
         ignorarProximaParada = true;
-        BiometricPrompt prompt = new BiometricPrompt(this, getMainExecutor(),
+        // API do framework (android.hardware.biometrics, API 28+):
+        // Builder + CancellationSignal + executor + callback.
+        BiometricPrompt prompt = new BiometricPrompt.Builder(this)
+                .setTitle(titulo)
+                .setSubtitle(subtitulo)
+                .setNegativeButton(textoNegativo, getMainExecutor(),
+                        (dialog, which) -> acao.erro(null))
+                .build();
+        BiometricPrompt.AuthenticationCallback callback =
                 new BiometricPrompt.AuthenticationCallback() {
                     @Override
                     public void onAuthenticationSucceeded(
@@ -321,23 +329,19 @@ public class MainActivity extends Activity {
                     @Override
                     public void onAuthenticationError(int codigo, CharSequence mensagem) {
                         // 10 = usuario cancelou, 13 = tocou no botao negativo
-                        if (codigo == BiometricPrompt.ERROR_USER_CANCELED
-                                || codigo == BiometricPrompt.ERROR_NEGATIVE_BUTTON) {
+                        if (codigo == 10 || codigo == 13) {
                             acao.erro(null);
                         } else {
                             acao.erro(mensagem.toString());
                         }
                     }
-                });
-        BiometricPrompt.PromptInfo info = new BiometricPrompt.PromptInfo.Builder()
-                .setTitle(titulo)
-                .setSubtitle(subtitulo)
-                .setNegativeButtonText(textoNegativo)
-                .build();
+                };
         if (cipher != null) {
-            prompt.authenticate(info, new BiometricPrompt.CryptoObject(cipher));
+            prompt.authenticate(new BiometricPrompt.CryptoObject(cipher),
+                    new android.os.CancellationSignal(), getMainExecutor(), callback);
         } else {
-            prompt.authenticate(info);
+            prompt.authenticate(new android.os.CancellationSignal(),
+                    getMainExecutor(), callback);
         }
     }
 
