@@ -6,8 +6,13 @@ digital/rosto.
 
 - 100% local: o app **não tem permissão de internet** — não é promessa,
   é o Android que impede
-- Adicionar, buscar, copiar com um toque, ver e apagar chaves
+- Cada item guarda **várias informações**: ex. item "SyncPay" com os
+  campos `client_id` e `client_secret` (botão "+ campo" pra adicionar
+  mais, dá pra remover campo e editar o item depois)
+- Adicionar, buscar (por nome ou rótulo), copiar com um toque, ver e
+  apagar — copiar/ver é por campo
 - Valores mascarados na lista (só começo e fim)
+- Mini animação de abertura (~1s; tocar na tela pula)
 - Minimizou o app, ele tranca sozinho
 - Backup exportável/importável, criptografado com a mesma senha
 
@@ -83,18 +88,27 @@ guardadas continuam lá.
 
 1. **Primeira abertura:** cria a senha do cofre (mínimo 6 caracteres)
    e confirma. O app oferece ativar a digital/rosto na hora.
-2. **Guardar:** nome (ex.: "Token do bot") + cola o valor + Guardar.
-   Guardar de novo com o mesmo nome atualiza o valor.
-3. **Copiar:** um toque no botão Copiar da chave. Cola onde precisar
-   (ex.: no terminal do Cloudflare). Em 1 minuto a área de
-   transferência é limpa sozinha.
-4. **Ver:** mostra o valor inteiro (pede a digital de novo, se a
-   biometria estiver ativada).
+2. **Guardar:** botão **+ Novo item** → nome do item (ex.: "SyncPay")
+   → cada informação é um campo com rótulo + valor (ex.: rótulo
+   `client_id`, valor colado; **+ campo** pra `client_secret`, etc.)
+   → Guardar. Item de uma informação só (ex.: "Token do bot") é um
+   campo só, sem problema. Guardar com o nome de um item que já
+   existe pede confirmação e substitui os campos dele.
+3. **Abrir/copiar:** toca no item pra ver os campos; cada campo tem
+   seu botão **Copiar**. Item de um campo só também copia direto da
+   lista. Cola onde precisar (ex.: no terminal do Cloudflare). Em 1
+   minuto a área de transferência é limpa sozinha.
+4. **Ver:** mostra o valor inteiro do campo (pede a digital de novo,
+   se a biometria estiver ativada). **Editar** abre o item pra mudar
+   nome, rótulos e valores, adicionar ou remover campos.
 5. **Trancar:** botão Trancar, ou só minimizar o app.
 6. **Backup:** Exportar gera um arquivo `cofre-backup.json`
    criptografado — guarda ele onde quiser (Drive, pendrive, e-mail pra
    você mesmo); sem a senha ele não abre. Importar pede a senha do
-   backup e substitui o conteúdo atual.
+   backup e substitui o conteúdo atual. Backup antigo (de quando cada
+   item tinha um valor só) importa normalmente: o valor vira um campo
+   chamado "valor" — o mesmo vale pras chaves já guardadas no
+   aparelho, que migram sozinhas na primeira abertura da versão nova.
 
 ## Limitações honestas
 
