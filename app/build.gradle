@@ -1,0 +1,35 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.estelar.cofre'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'com.estelar.cofre'
+        minSdk 26
+        targetSdk 34
+        versionCode 1
+        versionName '1.0'
+    }
+
+    buildTypes {
+        debug {
+            minifyEnabled false
+        }
+        release {
+            minifyEnabled false
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+// Sem dependencias externas de proposito: so o framework do Android.
+// A biometria usa o BiometricPrompt do proprio Android (API 28+),
+// entao nao precisa de AndroidX e o build fica igual ao do app
+// de fornecedores.
