@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- arco do cadeado -->
+    <path
+        android:pathData="M41,54 L41,42 a13,13 0 0,1 26,0 L67,54"
+        android:strokeWidth="7"
+        android:strokeColor="#111111"
+        android:fillColor="#00000000" />
+    <!-- corpo do cadeado -->
+    <path
+        android:fillColor="#111111"
+        android:pathData="M32,52 L76,52 L76,80 L32,80 Z" />
+    <!-- buraco da chave -->
+    <path
+        android:fillColor="#FFCF00"
+        android:pathData="M54,60 m-4.5,0 a4.5,4.5 0 1,0 9,0 a4.5,4.5 0 1,0 -9,0" />
+    <path
+        android:fillColor="#FFCF00"
+        android:pathData="M52,64 L56,64 L56,73 L52,73 Z" />
+</vector>
