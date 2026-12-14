@@ -7,7 +7,10 @@ import android.content.ClipDescription;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.hardware.biometrics.BiometricManager;
@@ -29,8 +32,10 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowManager;
+import android.view.animation.DecelerateInterpolator;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -97,10 +102,19 @@ public class MainActivity extends Activity {
     private static final int COR_ERRO = Color.parseColor("#FF6B6B");
 
     // ---------- estado (so na memoria; some ao trancar) ----------
+    // Um item guarda VARIOS campos: ex. item "SyncPay" com os campos
+    // "client_id" e "client_secret". Formato antigo ({nome, valor}) e
+    // migrado na leitura pra um campo so, sem perder nada.
+    private static class Campo {
+        String rotulo;
+        String valor;
+        Campo(String rotulo, String valor) { this.rotulo = rotulo; this.valor = valor; }
+    }
+
     private static class Item {
         String nome;
-        String valor;
-        Item(String nome, String valor) { this.nome = nome; this.valor = valor; }
+        final List<Campo> campos = new ArrayList<>();
+        Item(String nome) { this.nome = nome; }
     }
 
     private final List<Item> itens = new ArrayList<>();
@@ -114,6 +128,10 @@ public class MainActivity extends Activity {
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private final Handler handler = new Handler(Looper.getMainLooper());
 
+    // Animacao de entrada (~1s, toque pula).
+    private boolean animacaoConcluida = false;
+    private Runnable concluirAnimacaoRunnable;
+
     // ---------- ciclo de vida ----------
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -122,10 +140,112 @@ public class MainActivity extends Activity {
         getWindow().setFlags(WindowManager.LayoutParams.FLAG_SECURE,
                 WindowManager.LayoutParams.FLAG_SECURE);
         getWindow().setStatusBarColor(COR_FUNDO);
+        mostrarAnimacaoEntrada();
+    }
+
+    /** Mini animacao de abertura: cadeado surge, "Cofre." sobe, ~1s.
+     *  Toque na tela pula direto pra senha/biometria. */
+    private void mostrarAnimacaoEntrada() {
+        FrameLayout raiz = new FrameLayout(this);
+        raiz.setBackgroundColor(COR_FUNDO);
+
+        LinearLayout centro = new LinearLayout(this);
+        centro.setOrientation(LinearLayout.VERTICAL);
+        centro.setGravity(Gravity.CENTER_HORIZONTAL);
+        FrameLayout.LayoutParams paramsCentro = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER);
+        centro.setLayoutParams(paramsCentro);
+
+        CadeadoView cadeado = new CadeadoView(this);
+        cadeado.setLayoutParams(new LinearLayout.LayoutParams(dp(84), dp(84)));
+        centro.addView(cadeado);
+
+        TextView nome = titulo("Cofre.");
+        nome.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams paramsNome = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        paramsNome.topMargin = dp(14);
+        nome.setLayoutParams(paramsNome);
+        centro.addView(nome);
+
+        raiz.addView(centro);
+        setContentView(raiz);
+
+        // Estado inicial e animacao (API de animacao de View do framework).
+        cadeado.setAlpha(0f);
+        cadeado.setScaleX(0.82f);
+        cadeado.setScaleY(0.82f);
+        nome.setAlpha(0f);
+        nome.setTranslationY(dp(22));
+
+        DecelerateInterpolator suave = new DecelerateInterpolator();
+        cadeado.animate().alpha(1f).scaleX(1f).scaleY(1f)
+                .setDuration(480).setInterpolator(suave).start();
+        nome.animate().alpha(1f).translationY(0f)
+                .setStartDelay(160).setDuration(480)
+                .setInterpolator(suave).start();
+
+        concluirAnimacaoRunnable = this::concluirAnimacaoEntrada;
+        handler.postDelayed(concluirAnimacaoRunnable, 1150);
+        // Toque pula: nunca trava o uso.
+        raiz.setOnTouchListener((v, evento) -> {
+            concluirAnimacaoEntrada();
+            return true;
+        });
+    }
+
+    private void concluirAnimacaoEntrada() {
+        if (animacaoConcluida) return;
+        animacaoConcluida = true;
+        if (concluirAnimacaoRunnable != null) {
+            handler.removeCallbacks(concluirAnimacaoRunnable);
+            concluirAnimacaoRunnable = null;
+        }
         if (arquivoCofre().exists()) {
             mostrarTelaDesbloqueio(null);
         } else {
             mostrarTelaCriarSenha();
+        }
+    }
+
+    /** Cadeado desenhado em codigo: arco + corpo amarelo, buraco preto. */
+    private class CadeadoView extends View {
+        private final Paint tinta = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        CadeadoView(Context contexto) {
+            super(contexto);
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            float w = getWidth();
+            float h = getHeight();
+            float cx = w / 2f;
+
+            // Arco do cadeado (so o contorno, aberto embaixo).
+            tinta.setStyle(Paint.Style.STROKE);
+            tinta.setStrokeWidth(w * 0.085f);
+            tinta.setStrokeCap(Paint.Cap.ROUND);
+            tinta.setColor(COR_AMARELO);
+            RectF arco = new RectF(cx - w * 0.24f, h * 0.10f,
+                    cx + w * 0.24f, h * 0.58f);
+            canvas.drawArc(arco, 180f, 180f, false, tinta);
+
+            // Corpo.
+            tinta.setStyle(Paint.Style.FILL);
+            RectF corpo = new RectF(w * 0.16f, h * 0.42f, w * 0.84f, h * 0.92f);
+            canvas.drawRoundRect(corpo, w * 0.09f, w * 0.09f, tinta);
+
+            // Buraco da chave.
+            tinta.setColor(COR_FUNDO);
+            canvas.drawCircle(cx, h * 0.63f, w * 0.075f, tinta);
+            RectF haste = new RectF(cx - w * 0.035f, h * 0.63f,
+                    cx + w * 0.035f, h * 0.78f);
+            canvas.drawRoundRect(haste, w * 0.035f, w * 0.035f, tinta);
         }
     }
 
@@ -146,6 +266,9 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (concluirAnimacaoRunnable != null) {
+            handler.removeCallbacks(concluirAnimacaoRunnable);
+        }
         executor.shutdownNow();
         super.onDestroy();
     }
@@ -206,7 +329,14 @@ public class MainActivity extends Activity {
         for (Item item : itens) {
             JSONObject obj = new JSONObject();
             obj.put("nome", item.nome);
-            obj.put("valor", item.valor);
+            JSONArray campos = new JSONArray();
+            for (Campo campo : item.campos) {
+                JSONObject c = new JSONObject();
+                c.put("rotulo", campo.rotulo);
+                c.put("valor", campo.valor);
+                campos.put(c);
+            }
+            obj.put("campos", campos);
             arr.put(obj);
         }
         return arr.toString();
@@ -217,7 +347,23 @@ public class MainActivity extends Activity {
         List<Item> lista = new ArrayList<>();
         for (int i = 0; i < arr.length(); i++) {
             JSONObject obj = arr.getJSONObject(i);
-            lista.add(new Item(obj.getString("nome"), obj.getString("valor")));
+            Item item = new Item(obj.optString("nome", ""));
+            JSONArray campos = obj.optJSONArray("campos");
+            if (campos != null) {
+                // Formato novo: varios campos por item.
+                for (int j = 0; j < campos.length(); j++) {
+                    JSONObject c = campos.optJSONObject(j);
+                    if (c == null) continue;
+                    item.campos.add(new Campo(
+                            c.optString("rotulo", "valor"),
+                            c.optString("valor", "")));
+                }
+            } else if (obj.has("valor")) {
+                // Formato antigo (um valor so, ex. token ja guardado):
+                // migra pra um campo chamado "valor", sem perder nada.
+                item.campos.add(new Campo("valor", obj.optString("valor", "")));
+            }
+            lista.add(item);
         }
         return lista;
     }
@@ -230,7 +376,7 @@ public class MainActivity extends Activity {
         cipher.init(Cipher.ENCRYPT_MODE, chaveCofre, new GCMParameterSpec(128, iv));
         byte[] cifrado = cipher.doFinal(itensParaJson().getBytes(StandardCharsets.UTF_8));
         JSONObject obj = new JSONObject();
-        obj.put("versao", 1);
+        obj.put("versao", 2); // v2: itens com varios campos (v1 migra na leitura)
         obj.put("sal", Base64.encodeToString(salCofre, Base64.NO_WRAP));
         obj.put("iv", Base64.encodeToString(iv, Base64.NO_WRAP));
         obj.put("dados", Base64.encodeToString(cifrado, Base64.NO_WRAP));
@@ -737,47 +883,10 @@ public class MainActivity extends Activity {
         });
 
         espaco(raiz, 8);
-        LinearLayout novo = card();
-        novo.addView(texto("Guardar nova chave", COR_TEXTO, 16));
-        espaco(novo, 10);
-        EditText nome = campo("Nome (ex: Token do bot, SyncPay secret)", false);
-        EditText valor = campo("Valor (cola a chave aqui)", false);
-        valor.setInputType(InputType.TYPE_CLASS_TEXT
-                | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        valor.setTypeface(Typeface.MONOSPACE);
-        Button guardar = botao("Guardar", true);
-        novo.addView(nome);
-        espaco(novo, 10);
-        novo.addView(valor);
-        espaco(novo, 12);
-        novo.addView(guardar);
-        raiz.addView(novo);
-
-        guardar.setOnClickListener(v -> {
-            String n = nome.getText().toString().trim();
-            String val = valor.getText().toString().trim();
-            if (n.isEmpty() || val.isEmpty()) {
-                Toast.makeText(this, "Preenche nome e valor.", Toast.LENGTH_SHORT).show();
-                return;
-            }
-            boolean atualizou = false;
-            for (Item item : itens) {
-                if (item.nome.equalsIgnoreCase(n)) {
-                    item.valor = val;
-                    atualizou = true;
-                    break;
-                }
-            }
-            if (!atualizou) itens.add(new Item(n, val));
-            try {
-                salvarCofre();
-                Toast.makeText(this, atualizou ? "Atualizado ✓" : "Guardado ✓",
-                        Toast.LENGTH_SHORT).show();
-                mostrarTelaCofre();
-            } catch (Exception e) {
-                Toast.makeText(this, "Não deu pra guardar.", Toast.LENGTH_LONG).show();
-            }
-        });
+        Button novoItem = botao("+ Novo item", true);
+        novoItem.setOnClickListener(v -> mostrarTelaEditor(null));
+        raiz.addView(novoItem);
+        espaco(raiz, 12);
 
         // Biometria: ativar/desativar
         if (biometriaDisponivel()) {
@@ -848,49 +957,289 @@ public class MainActivity extends Activity {
         });
     }
 
+    private boolean itemCombinaBusca(Item item, String termo) {
+        if (termo.isEmpty()) return true;
+        if (item.nome.toLowerCase().contains(termo)) return true;
+        for (Campo campo : item.campos) {
+            if (campo.rotulo.toLowerCase().contains(termo)) return true;
+        }
+        return false;
+    }
+
     private void montarLista(LinearLayout lista, String termo) {
         lista.removeAllViews();
         boolean algum = false;
         for (Item item : itens) {
-            if (!termo.isEmpty() && !item.nome.toLowerCase().contains(termo)) continue;
+            if (!itemCombinaBusca(item, termo)) continue;
             algum = true;
             LinearLayout card = card();
             TextView nome = texto(item.nome, COR_TEXTO, 16);
             nome.setTypeface(Typeface.DEFAULT_BOLD);
             card.addView(nome);
-            TextView masc = texto(mascara(item.valor), COR_CINZA, 13);
-            masc.setTypeface(Typeface.MONOSPACE);
-            card.addView(masc);
+            int qtd = item.campos.size();
+            card.addView(texto(qtd == 1 ? "1 campo" : qtd + " campos",
+                    COR_CINZA, 12));
+            for (Campo campo : item.campos) {
+                TextView linha = texto(campo.rotulo + "  " + mascara(campo.valor),
+                        COR_CINZA, 13);
+                linha.setTypeface(Typeface.MONOSPACE);
+                card.addView(linha);
+            }
             espaco(card, 10);
 
             LinearLayout acoes = new LinearLayout(this);
             acoes.setOrientation(LinearLayout.HORIZONTAL);
             acoes.setGravity(Gravity.END);
-            Button copiar = botaoPequeno("Copiar", true);
-            Button ver = botaoPequeno("Ver", false);
+            if (qtd == 1) {
+                // Item de um campo so (ex. token): copiar direto da lista.
+                Button copiar = botaoPequeno("Copiar", true);
+                Campo unico = item.campos.get(0);
+                copiar.setOnClickListener(v -> copiarValor(item, unico));
+                acoes.addView(copiar);
+            }
+            Button abrir = botaoPequeno("Abrir", qtd != 1);
+            Button editar = botaoPequeno("Editar", false);
             Button apagar = botaoPequeno("Apagar", false);
-            copiar.setOnClickListener(v -> copiarValor(item));
-            ver.setOnClickListener(v -> verValor(item));
+            abrir.setOnClickListener(v -> mostrarTelaDetalhe(item));
+            editar.setOnClickListener(v -> mostrarTelaEditor(item));
             apagar.setOnClickListener(v -> apagarItem(item));
-            acoes.addView(copiar);
-            acoes.addView(ver);
+            acoes.addView(abrir);
+            acoes.addView(editar);
             acoes.addView(apagar);
             card.addView(acoes);
+            card.setOnClickListener(v -> mostrarTelaDetalhe(item));
             lista.addView(card);
         }
         if (!algum) {
             lista.addView(texto(itens.isEmpty()
-                            ? "Nada guardado ainda. Adiciona a primeira chave abaixo."
+                            ? "Nada guardado ainda. Toca em + Novo item."
                             : "Nada com esse nome.",
                     COR_CINZA, 14));
             espaco(lista, 12);
         }
     }
 
-    private void copiarValor(Item item) {
+    // ---------- tela: detalhe do item (campos) ----------
+    private void mostrarTelaDetalhe(Item item) {
+        LinearLayout raiz = telaBase();
+
+        Button voltar = botaoPequeno("‹ Voltar", false);
+        voltar.setOnClickListener(v -> mostrarTelaCofre());
+        LinearLayout topo = new LinearLayout(this);
+        topo.setOrientation(LinearLayout.HORIZONTAL);
+        topo.addView(voltar);
+        raiz.addView(topo);
+        espaco(raiz, 14);
+
+        raiz.addView(titulo(item.nome));
+        espaco(raiz, 16);
+
+        for (Campo campo : item.campos) {
+            LinearLayout card = card();
+            TextView rotulo = texto(campo.rotulo, COR_TEXTO, 15);
+            rotulo.setTypeface(Typeface.DEFAULT_BOLD);
+            card.addView(rotulo);
+            TextView masc = texto(mascara(campo.valor), COR_CINZA, 13);
+            masc.setTypeface(Typeface.MONOSPACE);
+            card.addView(masc);
+            espaco(card, 10);
+            LinearLayout acoes = new LinearLayout(this);
+            acoes.setOrientation(LinearLayout.HORIZONTAL);
+            acoes.setGravity(Gravity.END);
+            Button copiar = botaoPequeno("Copiar", true);
+            Button ver = botaoPequeno("Ver", false);
+            copiar.setOnClickListener(v -> copiarValor(item, campo));
+            ver.setOnClickListener(v -> verValor(item, campo));
+            acoes.addView(copiar);
+            acoes.addView(ver);
+            card.addView(acoes);
+            raiz.addView(card);
+        }
+
+        espaco(raiz, 8);
+        Button editar = botao("Editar item", false);
+        editar.setOnClickListener(v -> mostrarTelaEditor(item));
+        raiz.addView(editar);
+        espaco(raiz, 10);
+        Button apagar = botao("Apagar item", false);
+        apagar.setOnClickListener(v -> apagarItem(item));
+        raiz.addView(apagar);
+    }
+
+    // ---------- tela: novo item / editar item ----------
+    private void mostrarTelaEditor(Item existente) {
+        LinearLayout raiz = telaBase();
+
+        Button voltar = botaoPequeno("‹ Voltar", false);
+        voltar.setOnClickListener(v -> {
+            if (existente != null) mostrarTelaDetalhe(existente);
+            else mostrarTelaCofre();
+        });
+        LinearLayout topo = new LinearLayout(this);
+        topo.setOrientation(LinearLayout.HORIZONTAL);
+        topo.addView(voltar);
+        raiz.addView(topo);
+        espaco(raiz, 14);
+
+        raiz.addView(titulo(existente == null ? "Novo item" : "Editar item"));
+        espaco(raiz, 6);
+        raiz.addView(texto("Um item pode guardar várias informações: "
+                + "ex. item \"SyncPay\" com os campos client_id e client_secret.",
+                COR_CINZA, 14));
+        espaco(raiz, 18);
+
+        EditText nome = campo("Nome do item (ex: SyncPay, Token do bot)", false);
+        if (existente != null) nome.setText(existente.nome);
+        raiz.addView(nome);
+        espaco(raiz, 16);
+
+        // Linhas de campo (rotulo + valor), editaveis e removiveis.
+        LinearLayout listaCampos = new LinearLayout(this);
+        listaCampos.setOrientation(LinearLayout.VERTICAL);
+        raiz.addView(listaCampos);
+
+        List<EditText[]> linhas = new ArrayList<>();
+        if (existente != null && !existente.campos.isEmpty()) {
+            for (Campo campo : existente.campos) {
+                adicionarLinhaCampo(listaCampos, linhas, campo.rotulo, campo.valor);
+            }
+        } else {
+            adicionarLinhaCampo(listaCampos, linhas, "", "");
+        }
+
+        Button maisCampo = botao("+ campo", false);
+        maisCampo.setOnClickListener(v ->
+                adicionarLinhaCampo(listaCampos, linhas, "", ""));
+        raiz.addView(maisCampo);
+        espaco(raiz, 14);
+
+        Button salvar = botao("Guardar", true);
+        salvar.setOnClickListener(v -> {
+            String n = nome.getText().toString().trim();
+            if (n.isEmpty()) {
+                Toast.makeText(this, "Dá um nome pro item.",
+                        Toast.LENGTH_SHORT).show();
+                return;
+            }
+            List<Campo> campos = new ArrayList<>();
+            for (EditText[] linha : linhas) {
+                String rotulo = linha[0].getText().toString().trim();
+                String valor = linha[1].getText().toString().trim();
+                if (rotulo.isEmpty() && valor.isEmpty()) continue;
+                if (valor.isEmpty()) {
+                    Toast.makeText(this,
+                            "Campo \"" + rotulo + "\" está sem valor.",
+                            Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                if (rotulo.isEmpty()) {
+                    rotulo = linhas.size() == 1 ? "valor"
+                            : "campo " + (campos.size() + 1);
+                }
+                campos.add(new Campo(rotulo, valor));
+            }
+            if (campos.isEmpty()) {
+                Toast.makeText(this, "Preenche pelo menos um campo.",
+                        Toast.LENGTH_SHORT).show();
+                return;
+            }
+            guardarItem(existente, n, campos);
+        });
+        raiz.addView(salvar);
+    }
+
+    private void adicionarLinhaCampo(LinearLayout listaCampos,
+                                     List<EditText[]> linhas,
+                                     String rotuloInicial, String valorInicial) {
+        LinearLayout card = card();
+        EditText rotulo = campo("Rótulo (ex: client_id)", false);
+        rotulo.setText(rotuloInicial);
+        EditText valor = campo("Valor (cola aqui)", false);
+        valor.setText(valorInicial);
+        valor.setInputType(InputType.TYPE_CLASS_TEXT
+                | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        valor.setTypeface(Typeface.MONOSPACE);
+        card.addView(rotulo);
+        espaco(card, 10);
+        card.addView(valor);
+        espaco(card, 10);
+        LinearLayout acoes = new LinearLayout(this);
+        acoes.setOrientation(LinearLayout.HORIZONTAL);
+        acoes.setGravity(Gravity.END);
+        Button remover = botaoPequeno("Remover campo", false);
+        acoes.addView(remover);
+        card.addView(acoes);
+        listaCampos.addView(card);
+
+        EditText[] linha = new EditText[]{rotulo, valor};
+        linhas.add(linha);
+        remover.setOnClickListener(v -> {
+            if (linhas.size() <= 1) {
+                // Sempre sobra pelo menos um campo: limpa em vez de tirar.
+                rotulo.setText("");
+                valor.setText("");
+                return;
+            }
+            linhas.remove(linha);
+            listaCampos.removeView(card);
+        });
+    }
+
+    private void guardarItem(Item existente, String nome, List<Campo> campos) {
+        // Mesmo nome de outro item: confirma antes de substituir
+        // (comportamento antigo de "guardar de novo atualiza").
+        Item conflito = null;
+        for (Item item : itens) {
+            if (item != existente && item.nome.equalsIgnoreCase(nome)) {
+                conflito = item;
+                break;
+            }
+        }
+        if (conflito != null) {
+            Item alvo = conflito;
+            new AlertDialog.Builder(this)
+                    .setTitle("Já existe \"" + alvo.nome + "\"")
+                    .setMessage("Guardar assim substitui os campos do item "
+                            + "que já existe. Continuar?")
+                    .setPositiveButton("Substituir", (d, w) -> {
+                        if (existente != null) itens.remove(existente);
+                        alvo.nome = nome;
+                        alvo.campos.clear();
+                        alvo.campos.addAll(campos);
+                        persistirEGuardar("Atualizado ✓");
+                    })
+                    .setNegativeButton("Cancelar", null)
+                    .show();
+            return;
+        }
+        if (existente != null) {
+            existente.nome = nome;
+            existente.campos.clear();
+            existente.campos.addAll(campos);
+            persistirEGuardar("Atualizado ✓");
+        } else {
+            Item novo = new Item(nome);
+            novo.campos.addAll(campos);
+            itens.add(novo);
+            persistirEGuardar("Guardado ✓");
+        }
+    }
+
+    private void persistirEGuardar(String mensagem) {
+        try {
+            salvarCofre();
+            Toast.makeText(this, mensagem, Toast.LENGTH_SHORT).show();
+            mostrarTelaCofre();
+        } catch (Exception e) {
+            Toast.makeText(this, "Não deu pra guardar.", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void copiarValor(Item item, Campo campo) {
+        String rotuloClip = item.nome + " · " + campo.rotulo;
         ClipboardManager clipboard =
                 (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
-        ClipData clip = ClipData.newPlainText(item.nome, item.valor);
+        ClipData clip = ClipData.newPlainText(rotuloClip, campo.valor);
         if (Build.VERSION.SDK_INT >= 33) {
             // Marca como sensivel: o Android esconde o conteudo na
             // previa da area de transferencia.
@@ -899,15 +1248,16 @@ public class MainActivity extends Activity {
             clip.getDescription().setExtras(extras);
         }
         clipboard.setPrimaryClip(clip);
-        Toast.makeText(this, "'" + item.nome + "' copiado ✓ (limpa em 1 min)",
+        Toast.makeText(this, "'" + rotuloClip + "' copiado ✓ (limpa em 1 min)",
                 Toast.LENGTH_SHORT).show();
         // Limpa a area de transferencia depois de 1 minuto, se ainda
         // for esta chave que esta la.
+        String valorCopiado = campo.valor;
         handler.postDelayed(() -> {
             try {
                 ClipData atual = clipboard.getPrimaryClip();
                 if (atual != null && atual.getItemCount() > 0
-                        && item.valor.equals(String.valueOf(
+                        && valorCopiado.equals(String.valueOf(
                                 atual.getItemAt(0).getText()))) {
                     if (Build.VERSION.SDK_INT >= 28) {
                         clipboard.clearPrimaryClip();
@@ -921,20 +1271,21 @@ public class MainActivity extends Activity {
         }, 60_000);
     }
 
-    private void verValor(Item item) {
+    private void verValor(Item item, Campo campo) {
+        String tituloDialogo = item.nome + " · " + campo.rotulo;
         Runnable mostrar = () -> {
-            TextView tv = texto(item.valor, COR_TEXTO, 15);
+            TextView tv = texto(campo.valor, COR_TEXTO, 15);
             tv.setTypeface(Typeface.MONOSPACE);
             tv.setTextIsSelectable(true);
             tv.setPadding(dp(20), dp(16), dp(20), dp(8));
             new AlertDialog.Builder(this)
-                    .setTitle(item.nome)
+                    .setTitle(tituloDialogo)
                     .setView(tv)
                     .setPositiveButton("Fechar", null)
                     .show();
         };
         if (biometriaAtivada() && biometriaDisponivel()) {
-            pedirBiometria("Mostrar a chave", item.nome, null, "Cancelar",
+            pedirBiometria("Mostrar a chave", tituloDialogo, null, "Cancelar",
                     new AcaoBiometria() {
                         @Override public void sucesso(Cipher c) { mostrar.run(); }
                         @Override public void erro(String mensagem) {
